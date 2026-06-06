@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>大專院校本國學生出國進修交流統計儀表板</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    
+    <style>
+        * {
+            box-sizing: border-box;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        }
+        body {
+            background-color: #f1f5f9;
+            color: #1e293b;
+            margin: 0;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+        header {
+            background: linear-gradient(135deg, #1e3a8a, #3b82f6);
+            color: white;
+            padding: 24px;
+            border-radius: 12px;
+            margin-bottom: 20px;
+            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);
+        }
+        header h1 { margin: 0; font-size: 24px; }
+        header p { margin: 8px 0 0 0; opacity: 0.9; font-size: 14px; }
+
+        /* 篩選控制列 */
+        .filter-panel {
+            background-color: white;
+            padding: 16px;
+            border-radius: 12px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 16px;
+            align-items: center;
+        }
+        .filter-group {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            flex: 1;
+            min-width: 200px;
+        }
+        .filter-group label {
+            font-weight: 600;
+            font-size: 14px;
+            color: #475569;
+        }
+        .filter-group select {
+            padding: 10px;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            background-color: #fff;
+            font-size: 14px;
+            outline: none;
+            cursor: pointer;
+        }
+        .filter-group select:focus { border-color: #3b82f6; }
+        
+        .upload-btn {
+            background-color: #10b981;
+            color: white;
+            padding: 10px 16px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 14px;
+            margin-top: auto;
+            text-align: center;
+        }
+        #fileInput { display: none; }
+        #loadingStatus { width: 100%; color: #ef4444; font-size: 13px; margin-top: 5px; display: none; }
+
+        /* KPI 摘要資訊 */
+        .kpi-container {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 16px;
+            margin-bottom: 20px;
+        }
+        .kpi-card {
+            background: white;
+            padding: 16px;
+            border-radius: 12px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            border-left: 5px solid #3b82f6;
+        }
+        .kpi-card.countries { border-left-color: #10b981; }
+        .kpi-card.regions { border-left-color: #8b5cf6; }
+        .kpi-title { font-size: 13px; color: #64748b; font-weight: 600; }
+        .kpi-value { font-size: 24px; font-weight: 700; margin-top: 5px; color: #0f172a; }
+
+        /* 圖表版面佈局 */
+        .dashboard-grid {
+            display: grid;
+            grid-template-columns: 1.4fr 1fr;
+            gap: 20px;
+        }
+        @media (max-width: 1024px) {
+            .dashboard-grid { grid-template-columns: 1fr; }
+        }
+        .card {
+            background-color: white;
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            min-height: 400px;
+        }
+        .card-title {
+            font-size: 16px;
+            font-weight: 700;
+            margin-bottom: 15px;
+            color: #334155;
+            border-left: 4px solid #1e3a8a;
+            padding-left: 8px;
+        }
+        .chart-container {
+            position: relative;
+            width: 100%;
+            height: calc(100% - 40px);
+            min-height: 340px;
+        }
+        .right-column {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+        .right-column .card { min-height: 260px; }
+        .right-column .chart-container { min-height: 200px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <h1>大專院校本國學生出國進修交流人數統計</h1>
+        <p>基於教育部公開資料集開發 • 支援動態篩選與多維度統計分析</p>
+    </header>
+
+    <div class="filter-panel">
+        <div class="filter-group">
+            <label for="yearSelect">1. 選擇學年度</label>
+            <select id="yearSelect"><option value="">載入中...</option></select>
+        </div>
+        <div class="filter-group">
+            <label for="schoolSelect">2. 選擇學校名稱</label>
+            <select id="schoolSelect"><option value="全部">全部學校</option></select>
+        </div>
+        <div class="filter-group">
+            <label for="deptSelect">3. 選擇學系/所</label>
+            <select id="deptSelect"><option value="全部">全部系所</option></select>
+        </div>
+        
+        <label class="upload-btn" for="fileInput">📁 手動上傳 CSV 檔案</label>
+        <input type="file" id="fileInput" accept=".csv">
+        
+        <div id="loadingStatus">提示：無法自動讀取 data.csv，請點擊上方按鈕手動上傳您下載的 CSV 檔案。</div>
+    </div>
+
+    <div class="kpi-container">
+        <div class="kpi-card">
+            <div class="kpi-title">總出國進修人數</div>
+            <div class="kpi-value" id="kpiTotal">0 人</div>
+        </div>
+        <div class="kpi-card countries">
+            <div class="kpi-title">前往國家/地區總數</div>
+            <div class="kpi-value" id="kpiCountries">0 個</div>
+        </div>
+        <div class="kpi-card regions">
+            <div class="kpi-title">最熱門進修大洲/區域</div>
+            <div class="kpi-value" id="kpiTopRegion">無</div>
+        </div>
+    </div>
+
+    <div class="dashboard-grid">
+        <div class="card">
+            <div class="card-title">出國進修交流國家人數排名 (Top 10)</div>
+            <div class="chart-container">
+                <canvas id="countryChart"></canvas>
+            </div>
+        </div>
+
+        <div class="right-column">
+            <div class="card">
+                <div class="card-title">出國學生性別比例</div>
+                <div class="chart-container">
+                    <canvas id="genderChart"></canvas>
+                </div>
+            </div>
+            
+            <div class="card">
+                <div class="card-title">進修交流區域分佈 (大洲別)</div>
+                <div class="chart-container">
+                    <canvas id="regionChart"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let globalData = [];
+    let countryChart, genderChart, regionChart;
+
+    // 網頁初始化
+    window.addEventListener('DOMContentLoaded', () => {
+        initCharts();
+        setupEventListeners();
+        autoLoadCSV();
+    });
+
+    // 1. 初始化 Chart.js 空圖表
+    function initCharts() {
+        // 國家橫向條形圖
+        const ctxCountry = document.getElementById('countryChart').getContext('2d');
+        countryChart = new Chart(ctxCountry, {
+            type: 'bar',
+            data: { labels: [], datasets: [{ label: '出國人數', data: [], backgroundColor: '#3b82f6', borderRadius: 4 }] },
+            options: {
+                indexAxis: 'y', // 橫向排列，避免國家名稱太長擠在一起
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: { x: { beginAtZero: true, grid: { color: '#e2e8f0' } }, y: { grid: { display: false } } }
+            }
+        });
+
+        // 性別圓餅圖
+        const ctxGender = document.getElementById('genderChart').getContext('2d');
+        genderChart = new Chart(ctxGender, {
+            type: 'pie',
+            data: { labels: ['男', '女'], datasets: [{ data: [0, 0], backgroundColor: ['#60a5fa', '#f472b6'] }] },
+            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'right' } } }
+        });
+
+        // 區域環狀圖 (Doughnut)
+        const ctxRegion = document.getElementById('regionChart').getContext('2d');
+        regionChart = new Chart(ctxRegion, {
+            type: 'doughnut',
+            data: { labels: [], datasets: [{ data: [], backgroundColor: ['#10b981', '#fbbf24', '#8b5cf6', '#ef4444', '#06b6d4', '#ec4899', '#64748b'] }] },
+            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'right' } } }
+        });
+    }
+
+    // 2. 綁定選單與上傳按鈕事件
+    function setupEventListeners() {
+        document.getElementById('yearSelect').addEventListener('change', handleYearChange);
+        document.getElementById('schoolSelect').addEventListener('change', handleSchoolChange);
+        document.getElementById('deptSelect').addEventListener('change', updateChartsAndKPI);
+
+        // 手動上傳 CSV 處理
+        document.getElementById('fileInput').addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                parseCSVData(file);
+            }
+        });
+    }
+
+    // 3. 自動嘗試讀取同目錄下的 data.csv
+    function autoLoadCSV() {
+        fetch('data.csv')
+            .then(response => {
+                if (!response.ok) throw new Error('無法自動載入 data.csv');
+                return response.text();
+            })
+            .then(csvText => {
+                parseCSVData(csvText);
+            })
+            .catch(err => {
+                console.log("提示：未偵測到自動載入的 data.csv，已切換為手動上傳模式。");
+                document.getElementById('loadingStatus').style.display = 'block';
+            });
+    }
+
+    // 4. 解析 CSV 資料核心
+    function parseCSVData(inputContent) {
+        Papa.parse(inputContent, {
+            header: true,
+            dynamicTyping: true,
+            skipEmptyLines: true,
+            complete: function(results) {
+                // 過濾並確保資料有效（檢查是否有學年度）
+                globalData = results.data.filter(row => row['學年度'] != null);
+                document.getElementById('loadingStatus').style.display = 'none';
+                initDropdownOptions();
+            }
+        });
+    }
+
+    // 5. 初始化學年度下拉選單
+    function initDropdownOptions() {
+        const yearSelect = document.getElementById('yearSelect');
+        const years = [...new Set(globalData.map(item => item['學年度']))].sort((a, b) => b - a);
+
+        yearSelect.innerHTML = '';
+        years.forEach(y => {
+            const opt = document.createElement('option');
+            opt.value = y;
+            opt.textContent = y + ' 學年度';
+            yearSelect.appendChild(opt);
+        });
+
+        // 觸發連動
+        handleYearChange();
+    }
+
+    // 6. 當學年度改變時 -> 連動更新學校名單
+    function handleYearChange() {
+        const selectedYear = document.getElementById('yearSelect').value;
+        const schoolSelect = document.getElementById('schoolSelect');
+
+        // 篩選出該學年度出現的學校
+        const yearFiltered = globalData.filter(row => row['學年度'] == selectedYear);
+        const schools = [...new Set(yearFiltered.map(item => item['學校名稱']))].sort();
+
+        schoolSelect.innerHTML = '<option value="全部">全部學校</option>';
+        schools.forEach(s => {
+            const opt = document.createElement('option');
+            opt.value = s;
+            opt.textContent = s;
+            schoolSelect.appendChild(opt);
+        });
+
+        handleSchoolChange();
+    }
+
+    // 7. 當學校改變時 -> 連動更新系所名單
+    function handleSchoolChange() {
+        const selectedYear = document.getElementById('yearSelect').value;
+        const selectedSchool = document.getElementById('schoolSelect').value;
+        const deptSelect = document.getElementById('deptSelect');
+
+        let filtered = globalData.filter(row => row['學年度'] == selectedYear);
+        if (selectedSchool !== '全部') {
+            filtered = filtered.filter(row => row['學校名稱'] === selectedSchool);
+        }
+
+        const depts = [...new Set(filtered.map(item => item['系所名稱']))].sort();
+
+        deptSelect.innerHTML = '<option value="全部">全部系所</option>';
+        depts.forEach(d => {
+            const opt = document.createElement('option');
+            opt.value = d;
+            opt.textContent = d;
+            deptSelect.appendChild(opt);
+        });
+
+        updateChartsAndKPI();
+    }
+
+    // 8. 核心計算：依據最終篩選條件統計數據並更新圖表與 KPI
+    function updateChartsAndKPI() {
+        const selectedYear = document.getElementById('yearSelect').value;
+        const selectedSchool = document.getElementById('schoolSelect').value;
+        const selectedDept = document.getElementById('deptSelect').value;
+
+        if (!selectedYear) return;
+
+        // 逐步過濾
+        let filtered = globalData.filter(row => row['學年度'] == selectedYear);
+        if (selectedSchool !== '全部') {
+            filtered = filtered.filter(row => row['學校名稱'] === selectedSchool);
+        }
+        if (selectedDept !== '全部') {
+            filtered = filtered.filter(row => row['系所名稱'] === selectedDept);
+        }
+
+        // 統計容器
+        const countryMap = {};
+        const regionMap = {};
+        let totalStudents = 0;
+        let maleStudents = 0;
+        let femaleStudents = 0;
+
+        filtered.forEach(row => {
+            const country = row['進修交流國家(地區)別'];
+            const region = row['進修交流國家(地區)區域別'];
+            const count = parseInt(row['本國學生出國進修交流至少1學期(修讀學分)以上人數小計']) || 0;
+            const male = parseInt(row['本國學生出國進修交流至少1學期(修讀學分)以上人數男']) || 0;
+            const female = parseInt(row['本國學生出國進修交流至少1學期(修讀學分)以上人數女']) || 0;
+
+            if (country) countryMap[country] = (countryMap[country] || 0) + count;
+            if (region) regionMap[region] = (regionMap[region] || 0) + count;
+            
+            totalStudents += count;
+            maleStudents += male;
+            femaleStudents += female;
+        });
+
+        // --- 更新上方 KPI 資訊 ---
+        document.getElementById('kpiTotal').textContent = totalStudents.toLocaleString() + ' 人';
+        document.getElementById('kpiCountries').textContent = Object.keys(countryMap).length + ' 個';
+        
+        // 計算最熱門大洲
+        let topRegionName = '無';
+        let maxRegionVal = -1;
+        Object.entries(regionMap).forEach(([reg, val]) => {
+            if (val > maxRegionVal) { maxRegionVal = val; topRegionName = reg; }
+        });
+        document.getElementById('kpiTopRegion').textContent = totalStudents > 0 ? topRegionName : '無';
+
+        // --- 更新圖表 1: 國家排名 (取前 10 名) ---
+        const sortedCountries = Object.entries(countryMap).sort((a, b) => b[1] - a[1]).slice(0, 10);
+        countryChart.data.labels = sortedCountries.map(x => x[0]);
+        countryChart.data.datasets[0].data = sortedCountries.map(x => x[1]);
+        countryChart.update();
+
+        // --- 更新圖表 2: 性別比例 ---
+        genderChart.data.datasets[0].data = [maleStudents, femaleStudents];
+        genderChart.update();
+
+        // --- 更新圖表 3: 區域分佈 ---
+        const sortedRegions = Object.entries(regionMap).sort((a, b) => b[1] - a[1]);
+        regionChart.data.labels = sortedRegions.map(x => x[0]);
+        regionChart.data.datasets[0].data = sortedRegions.map(x => x[1]);
+        regionChart.update();
+    }
+</script>
+
+</body>
+</html>
